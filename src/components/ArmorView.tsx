@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   ArmorAnalysis,
   ArmorArchetype,
+  ArmorPiece,
   ArmorSlot,
   ARMOR_SLOT_LABELS,
   CLASS_NAMES,
@@ -38,48 +39,93 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
   const [slotFilter, setSlotFilter] = useState<string>("all");
   const [archetypeFilter, setArchetypeFilter] = useState<string>("all");
   const [tierFilter, setTierFilter] = useState<string>("all");
+  const [armorSetFilter, setArmorSetFilter] = useState<string>("all");
   const [showAllArmor, setShowAllArmor] = useState(false);
 
   const baseGroups = showAllArmor ? armor.allArmorGroups : armor.duplicateGroups;
 
+  // Every armor set present in the vault, for the set dropdown
+  const setOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const group of armor.allArmorGroups) {
+      for (const piece of group.pieces) {
+        if (piece.setBonus) names.add(piece.setBonus.name);
+      }
+    }
+    return [...names].sort();
+  }, [armor]);
+
   // Search/dropdown filters, applied before the status tabs, so tab counts and
-  // stat tiles track the filters. Memoized in two stages like the weapons view.
-  const groupsMatchingFilters = useMemo(
-    () =>
-      baseGroups.filter((group) => {
-        // Text search: name, archetype, or set name
-        if (searchQuery) {
-          const q = searchQuery.toLowerCase();
-          const nameMatch = group.pieces.some((p) => p.name.toLowerCase().includes(q));
-          const archetypeMatch = group.pieces.some((p) =>
-            p.archetype.toLowerCase().includes(q)
-          );
-          const setMatch = group.pieces.some((p) =>
-            p.setBonus?.name.toLowerCase().includes(q)
-          );
-          if (!nameMatch && !archetypeMatch && !setMatch) return false;
-        }
+  // stat tiles track the filters. Search and the set filter work at the piece
+  // level: a group narrows to its matching pieces rather than showing every
+  // copy because one matched.
+  const groupsMatchingFilters = useMemo(() => {
+    const q = searchQuery.toLowerCase();
 
-        // Dropdowns
-        if (classFilter !== "all" && String(group.classType) !== classFilter) return false;
-        if (slotFilter !== "all" && group.slot !== slotFilter) return false;
-        if (
-          archetypeFilter !== "all" &&
-          !group.pieces.some((p) => p.archetype === archetypeFilter)
-        )
-          return false;
-        if (tierFilter === "legacy" && !group.pieces.some((p) => p.isLegacy)) return false;
-        if (
-          tierFilter !== "all" &&
-          tierFilter !== "legacy" &&
-          !group.pieces.some((p) => String(p.gearTier) === tierFilter)
-        )
-          return false;
+    const pieceMatches = (p: ArmorPiece) => {
+      if (armorSetFilter === "none" && p.setBonus) return false;
+      if (armorSetFilter !== "all" && armorSetFilter !== "none" && p.setBonus?.name !== armorSetFilter)
+        return false;
+      if (q) {
+        const match =
+          p.name.toLowerCase().includes(q) ||
+          p.archetype.toLowerCase().includes(q) ||
+          p.setBonus?.name.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    };
+    const pieceLevelActive = Boolean(q) || armorSetFilter !== "all";
 
-        return true;
-      }),
-    [baseGroups, searchQuery, classFilter, slotFilter, archetypeFilter, tierFilter]
-  );
+    const result = [];
+    for (const group of baseGroups) {
+      if (classFilter !== "all" && String(group.classType) !== classFilter) continue;
+      if (slotFilter !== "all" && group.slot !== slotFilter) continue;
+      if (
+        archetypeFilter !== "all" &&
+        !group.pieces.some((p) => p.archetype === archetypeFilter)
+      )
+        continue;
+      if (tierFilter === "legacy" && !group.pieces.some((p) => p.isLegacy)) continue;
+      if (
+        tierFilter !== "all" &&
+        tierFilter !== "legacy" &&
+        !group.pieces.some((p) => String(p.gearTier) === tierFilter)
+      )
+        continue;
+
+      if (!pieceLevelActive) {
+        result.push(group);
+        continue;
+      }
+
+      const pieces = group.pieces.filter(pieceMatches);
+      if (pieces.length === 0) continue;
+      result.push(
+        pieces.length === group.pieces.length
+          ? group
+          : {
+              ...group,
+              pieces,
+              keepRecommendations: group.keepRecommendations.filter((id) =>
+                pieces.some((p) => p.itemInstanceId === id)
+              ),
+              junkRecommendations: group.junkRecommendations.filter((id) =>
+                pieces.some((p) => p.itemInstanceId === id)
+              ),
+            }
+      );
+    }
+    return result;
+  }, [
+    baseGroups,
+    searchQuery,
+    armorSetFilter,
+    classFilter,
+    slotFilter,
+    archetypeFilter,
+    tierFilter,
+  ]);
 
   // Status tab on top of the other filters
   const filteredGroups = useMemo(
@@ -101,7 +147,8 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
     classFilter !== "all" ||
     slotFilter !== "all" ||
     archetypeFilter !== "all" ||
-    tierFilter !== "all";
+    tierFilter !== "all" ||
+    armorSetFilter !== "all";
 
   // Deduplicate pieces for the stat tiles and DIM export: a group can appear in
   // both the duplicates and all-armor lists, but a piece only belongs to one group.
@@ -167,6 +214,7 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
     setSlotFilter("all");
     setArchetypeFilter("all");
     setTierFilter("all");
+    setArmorSetFilter("all");
     setFilter("all");
   };
 
@@ -262,6 +310,23 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
               </option>
             ))}
           </select>
+
+          {/* Armor set dropdown */}
+          {setOptions.length > 0 && (
+            <select
+              value={armorSetFilter}
+              onChange={(e) => setArmorSetFilter(e.target.value)}
+              className="px-3 py-2 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-200 focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors cursor-pointer"
+            >
+              <option value="all">All Sets</option>
+              {setOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+              <option value="none">No Set</option>
+            </select>
+          )}
 
           {/* Gear tier dropdown */}
           <select
@@ -360,9 +425,11 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
             {hasActiveFilters || !showAllArmor ? "in view " : ""}safe to dismantle
           </p>
           <p className="text-sm text-gray-500 mt-1">
-            Legacy pieces, low gear tiers, and rolls strictly worse than armor you
-            already own. The best piece of each archetype has been marked to keep,
-            and exotics are never bulk-junked.
+            Legacy pieces, rolls strictly worse than armor you already own, and
+            low tiers with a higher-tier replacement of the same archetype. The
+            best piece of each archetype is always kept, the best piece of every
+            armor set per slot is kept so its set bonus stays runnable, and
+            exotics are never bulk-junked.
           </p>
         </div>
       )}
