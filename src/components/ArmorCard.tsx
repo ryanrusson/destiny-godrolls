@@ -75,8 +75,12 @@ function reasonChipClass(verdict: ArmorPiece["verdict"]): string {
 }
 
 export default function ArmorCard({ piece }: ArmorCardProps) {
+  // Known archetypes get their defined pair highlighted; a brand-new one not
+  // in ARCHETYPE_STATS yet falls back to no highlighting rather than crashing
   const primarySecondary =
-    piece.archetype !== "Unknown" ? ARCHETYPE_STATS[piece.archetype] : null;
+    piece.archetype !== "Unknown"
+      ? ARCHETYPE_STATS[piece.archetype] ?? null
+      : null;
 
   const borderClass =
     piece.verdict === "junk"

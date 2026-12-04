@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import {
   ArmorAnalysis,
-  ArmorArchetype,
   ArmorPiece,
   ArmorSlot,
   ARMOR_SLOT_LABELS,
@@ -14,16 +13,6 @@ import DimTagPanel from "./DimTagPanel";
 import StatsBar from "./StatsBar";
 
 type ArmorFilterMode = "all" | "junk" | "review" | "tier5" | "legacy" | "exotics";
-
-const ARCHETYPE_OPTIONS: ArmorArchetype[] = [
-  "Brawler",
-  "Bulwark",
-  "Grenadier",
-  "Gunner",
-  "Paragon",
-  "Specialist",
-  "Unknown",
-];
 
 const SLOT_OPTIONS: ArmorSlot[] = ["helmet", "gauntlets", "chest", "legs", "classItem"];
 
@@ -50,6 +39,18 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
     for (const group of armor.allArmorGroups) {
       for (const piece of group.pieces) {
         if (piece.setBonus) names.add(piece.setBonus.name);
+      }
+    }
+    return [...names].sort();
+  }, [armor]);
+
+  // Archetypes actually present in the vault — Bungie keeps adding them, so
+  // the dropdown follows the data instead of a hardcoded list
+  const archetypeOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const group of armor.allArmorGroups) {
+      for (const piece of group.pieces) {
+        if (piece.archetype !== "Unknown") names.add(piece.archetype);
       }
     }
     return [...names].sort();
@@ -304,11 +305,12 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
             className="px-3 py-2 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-200 focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors cursor-pointer"
           >
             <option value="all">All Archetypes</option>
-            {ARCHETYPE_OPTIONS.map((a) => (
+            {archetypeOptions.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
+            <option value="Unknown">Unknown</option>
           </select>
 
           {/* Armor set dropdown */}

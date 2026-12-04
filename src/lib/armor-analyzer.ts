@@ -20,15 +20,14 @@ import {
   WeaponStat,
 } from "./types";
 
-const ARCHETYPE_NAMES = Object.keys(ARCHETYPE_STATS) as Exclude<
-  ArmorArchetype,
-  "Unknown"
->[];
+const ARCHETYPE_NAMES = Object.keys(ARCHETYPE_STATS);
 
 /**
- * Find the Armor 3.0 archetype from the intrinsic socket plug.
+ * Find the Armor 3.0 archetype from the intrinsic socket plug. Any plug whose
+ * item type says "archetype" names the archetype directly — including ones
+ * added after this app's known list — so new seasons don't produce "Unknown".
  * Falls back to inferring from the stat distribution (primary > secondary
- * ordering) when the plug isn't recognizable.
+ * ordering against known archetype pairs) when the plug isn't recognizable.
  */
 function detectArchetype(
   socketPlugHashes: number[],
@@ -37,15 +36,17 @@ function detectArchetype(
 ): { archetype: ArmorArchetype; fromSocket: boolean } {
   for (const plugHash of socketPlugHashes) {
     const plugDef = itemDefs.get(plugHash);
-    const plugName = plugDef?.displayProperties?.name;
+    const plugName = plugDef?.displayProperties?.name?.trim();
     if (!plugName) continue;
-    const match = ARCHETYPE_NAMES.find(
-      (a) => plugName === a || plugName.startsWith(`${a} `)
-    );
-    if (match && plugDef?.itemTypeDisplayName?.toLowerCase().includes("archetype")) {
-      return { archetype: match, fromSocket: true };
+    if (plugDef?.itemTypeDisplayName?.toLowerCase().includes("archetype")) {
+      // The plug's own name is the archetype (strip a trailing " Archetype")
+      return {
+        archetype: plugName.replace(/\s+archetype$/i, ""),
+        fromSocket: true,
+      };
     }
-    if (match && plugName === match) {
+    const match = ARCHETYPE_NAMES.find((a) => plugName === a);
+    if (match) {
       return { archetype: match, fromSocket: true };
     }
   }
@@ -403,11 +404,17 @@ export function analyzeArmor(
     // Legacy: no gear tier from the API and no Armor 3.0 archetype intrinsic
     const isLegacy = gearTierSource !== "api" && !(archetype !== "Unknown" && fromSocket);
 
-    // Tertiary: highest base stat outside the archetype's primary/secondary pair
+    // Tertiary: highest base stat outside the archetype's primary/secondary
+    // pair. For an archetype newer than ARCHETYPE_STATS, the pair is taken to
+    // be the piece's own top-two base stats.
     let tertiaryStat: WeaponStat | undefined;
     if (archetype !== "Unknown") {
-      const [primary, secondary] = ARCHETYPE_STATS[archetype];
-      tertiaryStat = [...baseStats]
+      const sortedBase = [...baseStats].sort((a, b) => b.value - a.value);
+      const pair: [number, number] =
+        ARCHETYPE_STATS[archetype] ??
+        [sortedBase[0].statHash, sortedBase[1].statHash];
+      const [primary, secondary] = pair;
+      tertiaryStat = sortedBase
         .filter((s) => s.statHash !== primary && s.statHash !== secondary)
         .sort((a, b) => b.value - a.value)[0];
     }
