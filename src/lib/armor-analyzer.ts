@@ -221,12 +221,23 @@ function assessLegendaryGroup(pieces: ArmorPiece[]): void {
         piece.reasons.push("Tier 3 — worth replacing with a higher-tier drop");
       }
     } else {
-      if (pieces.length === 1) {
-        piece.verdict = "review";
-        piece.reasons.push(`Low gear tier (T${tier || "?"}), but the only one you own`);
-      } else {
+      // Low tier (T1-T2): junk only when a higher-tier replacement for this
+      // archetype actually exists; otherwise it's the best you have, so review
+      const higherTierExists = survivors.some(
+        (p) => p !== piece && (p.gearTier ?? 0) > tier
+      );
+      if (higherTierExists) {
         piece.verdict = "junk";
-        piece.reasons.push(`Low gear tier (T${tier || "?"})`);
+        piece.reasons.push(
+          `Low gear tier (T${tier || "?"}) — you own a higher-tier piece of this archetype`
+        );
+      } else {
+        piece.verdict = "review";
+        piece.reasons.push(
+          pieces.length === 1
+            ? `Low gear tier (T${tier || "?"}), but the only one you own`
+            : `Low gear tier (T${tier || "?"}) — no higher-tier replacement yet`
+        );
       }
     }
   }
@@ -291,8 +302,10 @@ function assessExoticGroup(pieces: ArmorPiece[]): void {
     best.reasons.push("Best roll of this exotic");
 
     for (const piece of sorted.slice(1)) {
+      // Junk an exotic copy only when it's clearly behind — a near-tie is a
+      // judgement call, not a dismantle recommendation
       const clearlyWorse =
-        piece.baseStatTotal <= best.baseStatTotal - 5 &&
+        piece.baseStatTotal <= best.baseStatTotal - 10 &&
         (piece.gearTier ?? 0) <= (best.gearTier ?? 0);
       if (clearlyWorse) {
         piece.verdict = "junk";
@@ -464,13 +477,36 @@ export function analyzeArmor(
   const allArmorGroups: ArmorGroup[] = [];
   const duplicateGroups: ArmorGroup[] = [];
 
-  for (const [groupKey, groupPieces] of grouped) {
+  // Pass 1: verdicts within each comparison group
+  for (const groupPieces of grouped.values()) {
     if (groupPieces[0].isExotic) {
       assessExoticGroup(groupPieces);
     } else {
       assessLegendaryGroup(groupPieces);
     }
+  }
 
+  // Pass 2: set bonuses give a piece value beyond its own roll. The best piece
+  // per (set, class, slot) is never junked, so every set bonus stays runnable
+  // even when a different set's roll beats it in the archetype comparison.
+  const bestOfSetSlot = new Map<string, ArmorPiece>();
+  for (const piece of pieces) {
+    if (!piece.setBonus || piece.isExotic) continue;
+    const key = `${piece.setBonus.setHash}|${piece.classType}|${piece.slot}`;
+    const current = bestOfSetSlot.get(key);
+    if (!current || piece.score > current.score) bestOfSetSlot.set(key, piece);
+  }
+  for (const piece of bestOfSetSlot.values()) {
+    if (piece.verdict === "junk") {
+      piece.verdict = "keep";
+      piece.reasons.push(
+        `Best ${piece.setBonus!.name} ${ARMOR_SLOT_LABELS[piece.slot].toLowerCase()} you own — keeps the set bonus available`
+      );
+    }
+  }
+
+  // Pass 3: build the display groups from the final verdicts
+  for (const [groupKey, groupPieces] of grouped) {
     const verdictOrder: Record<ArmorPiece["verdict"], number> = {
       keep: 0,
       review: 1,
