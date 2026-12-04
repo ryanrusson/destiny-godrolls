@@ -1,5 +1,6 @@
 import { getManifestUrls, getManifestTable } from "./bungie-api";
 import {
+  ArmorSetBonus,
   ManifestItemDefinition,
   ITEM_TYPE_WEAPON,
   ITEM_TYPE_ARMOR,
@@ -43,6 +44,77 @@ export async function getItemDefinitions(): Promise<
   cacheTimestamp = Date.now();
 
   return itemMap;
+}
+
+// --- Armor 3.0 set bonuses ---
+
+/** Raw manifest shape of DestinyEquipableItemSetDefinition */
+interface RawEquipableItemSet {
+  hash: number;
+  displayProperties?: { name?: string };
+  setItems?: number[];
+  setPerks?: { requiredSetCount: number; sandboxPerkHash: number }[];
+}
+
+/** Raw manifest shape of DestinySandboxPerkDefinition (the fields we read) */
+interface RawSandboxPerk {
+  displayProperties?: { name?: string; description?: string };
+  isDisplayable?: boolean;
+}
+
+let cachedSetDefs: Map<number, ArmorSetBonus> | null = null;
+let setCacheTimestamp = 0;
+
+/**
+ * Armor set bonuses (Edge of Fate "armor sets"), keyed by set hash. Items point
+ * here via equippingBlock.equipableItemSetHash; perk names/descriptions are
+ * resolved from DestinySandboxPerkDefinition so callers get display-ready data.
+ */
+export async function getArmorSetDefinitions(): Promise<Map<number, ArmorSetBonus>> {
+  if (cachedSetDefs && Date.now() - setCacheTimestamp < CACHE_TTL) {
+    return cachedSetDefs;
+  }
+
+  const manifest = await getManifestUrls();
+  const enPaths = manifest.jsonWorldComponentContentPaths["en"];
+  const setPath = enPaths?.["DestinyEquipableItemSetDefinition"];
+  const perkPath = enPaths?.["DestinySandboxPerkDefinition"];
+
+  // Older manifests predate armor sets; treat that as "no sets" rather than failing
+  if (!setPath || !perkPath) {
+    cachedSetDefs = new Map();
+    setCacheTimestamp = Date.now();
+    return cachedSetDefs;
+  }
+
+  const [rawSets, rawPerks] = await Promise.all([
+    getManifestTable(setPath) as Promise<Record<string, RawEquipableItemSet>>,
+    getManifestTable(perkPath) as Promise<Record<string, RawSandboxPerk>>,
+  ]);
+
+  const setMap = new Map<number, ArmorSetBonus>();
+  for (const [hash, rawSet] of Object.entries(rawSets)) {
+    const perks = (rawSet.setPerks ?? [])
+      .map((setPerk) => {
+        const perkDef = rawPerks[String(setPerk.sandboxPerkHash)];
+        return {
+          requiredSetCount: setPerk.requiredSetCount,
+          name: perkDef?.displayProperties?.name || "Unknown Bonus",
+          description: perkDef?.displayProperties?.description || "",
+        };
+      })
+      .sort((a, b) => a.requiredSetCount - b.requiredSetCount);
+
+    setMap.set(Number(hash), {
+      setHash: Number(hash),
+      name: rawSet.displayProperties?.name || "Unknown Set",
+      perks,
+    });
+  }
+
+  cachedSetDefs = setMap;
+  setCacheTimestamp = Date.now();
+  return setMap;
 }
 
 export function isWeapon(item: ManifestItemDefinition): boolean {

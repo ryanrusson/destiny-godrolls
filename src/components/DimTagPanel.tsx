@@ -88,7 +88,33 @@ type SyncState =
   | { step: "confirm"; existing: ExistingTags }
   | { step: "syncing"; existing: ExistingTags }
   | { step: "done"; tagged: number; failed: number; errors: string[] }
+  | { step: "untagLoading" }
+  | { step: "untagConfirm"; existing: ExistingTags }
+  | { step: "untagging"; existing: ExistingTags; tag: DimTag }
+  | { step: "untagDone"; tag: DimTag; cleared: number; failed: number }
   | { step: "error"; message: string };
+
+/**
+ * Instance ids per tag for the annotations this app wrote to DIM, identified
+ * by the [VJ] note prefix. Hand-set tags never carry that prefix, so a bulk
+ * untag can only ever remove our own work.
+ */
+function autoTaggedByTag(existing: ExistingTags): Record<DimTag, string[]> {
+  const byTag = Object.fromEntries(DIM_TAGS.map((t) => [t, [] as string[]])) as Record<
+    DimTag,
+    string[]
+  >;
+  for (const [id, annotation] of Object.entries(existing)) {
+    if (
+      annotation.tag &&
+      DIM_TAGS.includes(annotation.tag as DimTag) &&
+      annotation.notes?.startsWith(DIM_NOTE_PREFIX)
+    ) {
+      byTag[annotation.tag as DimTag].push(id);
+    }
+  }
+  return byTag;
+}
 
 /**
  * Turns the analysis into something you can act on in DIM. Two paths:
@@ -202,6 +228,59 @@ export default function DimTagPanel({
     }
   };
 
+  const startUntag = async () => {
+    setSync({ step: "untagLoading" });
+    try {
+      const res = await fetch("/api/dim/preview");
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || "Couldn't read your DIM tags");
+      }
+      const data = (await res.json()) as { configured: boolean; tags: ExistingTags };
+      if (!data.configured) {
+        setDimConfigured(false);
+        setSync({ step: "unconfigured" });
+        return;
+      }
+      setSync({ step: "untagConfirm", existing: data.tags });
+    } catch (err) {
+      setSync({
+        step: "error",
+        message: err instanceof Error ? err.message : "Couldn't reach DIM",
+      });
+    }
+  };
+
+  const confirmUntag = async (existing: ExistingTags, tag: DimTag) => {
+    const ids = autoTaggedByTag(existing)[tag];
+    setSync({ step: "untagging", existing, tag });
+    try {
+      const res = await fetch("/api/dim/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          // Clearing both tag and note removes the whole auto-annotation
+          updates: ids.map((id) => ({ id, tag: null, notes: null })),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Untag failed");
+      }
+      setSync({
+        step: "untagDone",
+        tag,
+        cleared: data.tagged ?? 0,
+        failed: data.failed ?? 0,
+      });
+    } catch (err) {
+      setSync({
+        step: "error",
+        message: err instanceof Error ? err.message : "Untag failed",
+      });
+    }
+  };
+
   if (items.length === 0) return null;
 
   const plan =
@@ -276,23 +355,46 @@ export default function DimTagPanel({
                 sync.step === "loading" ||
                 sync.step === "error" ||
                 sync.step === "done" ||
+                sync.step === "untagLoading" ||
+                sync.step === "untagDone" ||
                 sync.step === "unconfigured") && (
-                <div className="flex items-center gap-3 justify-between">
-                  <div className="min-w-0">
-                    <p className="text-xs text-gray-300 font-medium">Sync to DIM</p>
-                    <p className="text-[11px] text-gray-500">
-                      Writes these tags to your DIM account (DIM Sync). Tags you
-                      set differently in DIM are left alone unless you say so.
-                    </p>
+                <>
+                  <div className="flex items-center gap-3 justify-between">
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-300 font-medium">Sync to DIM</p>
+                      <p className="text-[11px] text-gray-500">
+                        Writes these tags to your DIM account (DIM Sync). Tags you
+                        set differently in DIM are left alone unless you say so.
+                      </p>
+                    </div>
+                    <button
+                      onClick={startSync}
+                      disabled={sync.step === "loading" || sync.step === "untagLoading"}
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium border border-blue-800 bg-blue-950/50 text-blue-300 hover:text-blue-100 hover:border-blue-600 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      {sync.step === "loading" ? "Checking DIM…" : "Sync to DIM"}
+                    </button>
                   </div>
-                  <button
-                    onClick={startSync}
-                    disabled={sync.step === "loading"}
-                    className="px-2.5 py-1 rounded-lg text-xs font-medium border border-blue-800 bg-blue-950/50 text-blue-300 hover:text-blue-100 hover:border-blue-600 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-                  >
-                    {sync.step === "loading" ? "Checking DIM…" : "Sync to DIM"}
-                  </button>
-                </div>
+                  <div className="flex items-center gap-3 justify-between border-t border-gray-800/60 pt-2">
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-300 font-medium">
+                        Remove auto-tags
+                      </p>
+                      <p className="text-[11px] text-gray-500">
+                        Clears tags this app set in DIM (identified by their{" "}
+                        {DIM_NOTE_PREFIX} note), one category at a time. Tags you
+                        set yourself are never touched.
+                      </p>
+                    </div>
+                    <button
+                      onClick={startUntag}
+                      disabled={sync.step === "loading" || sync.step === "untagLoading"}
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      {sync.step === "untagLoading" ? "Checking DIM…" : "Untag…"}
+                    </button>
+                  </div>
+                </>
               )}
 
               {sync.step === "unconfigured" && (
@@ -318,6 +420,76 @@ export default function DimTagPanel({
                   )}
                   . Refresh DIM to see them.
                 </p>
+              )}
+
+              {sync.step === "untagDone" && (
+                <p className="text-xs text-green-400">
+                  Removed the {DIM_TAG_LABELS[sync.tag].toLowerCase()} tag from{" "}
+                  {sync.cleared} item{sync.cleared !== 1 ? "s" : ""} in DIM
+                  {sync.failed > 0 && (
+                    <span className="text-amber-400"> · {sync.failed} failed</span>
+                  )}
+                  . Refresh DIM to see it.
+                </p>
+              )}
+
+              {(sync.step === "untagConfirm" || sync.step === "untagging") && (
+                (() => {
+                  const vjByTag = autoTaggedByTag(sync.existing);
+                  const tagsWithAuto = DIM_TAGS.filter((t) => vjByTag[t].length > 0);
+                  return (
+                    <div className="space-y-2">
+                      {tagsWithAuto.length === 0 ? (
+                        <p className="text-xs text-gray-400">
+                          No auto-tags found in DIM — nothing with a{" "}
+                          {DIM_NOTE_PREFIX} note is currently tagged.
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-xs text-gray-300">
+                            Auto-tags currently in DIM (across your whole
+                            account). Pick a category to clear — this removes the
+                            tag and its {DIM_NOTE_PREFIX} note:
+                          </p>
+                          {tagsWithAuto.map((tag) => (
+                            <div
+                              key={tag}
+                              className="flex items-center gap-3 justify-between bg-gray-950/50 border border-gray-800 rounded-lg px-3 py-1.5"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${DIM_TAG_STYLES[tag]}`}
+                                >
+                                  {DIM_TAG_LABELS[tag]}
+                                </span>
+                                <span className="text-xs text-gray-400">
+                                  {vjByTag[tag].length} item
+                                  {vjByTag[tag].length !== 1 ? "s" : ""}
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => confirmUntag(sync.existing, tag)}
+                                disabled={sync.step === "untagging"}
+                                className="px-2.5 py-1 rounded-lg text-xs font-medium border border-red-900 bg-red-950/40 text-red-300 hover:text-red-100 hover:border-red-700 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                              >
+                                {sync.step === "untagging" && sync.tag === tag
+                                  ? "Untagging…"
+                                  : "Untag"}
+                              </button>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                      <button
+                        onClick={() => setSync({ step: "idle" })}
+                        disabled={sync.step === "untagging"}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium border border-gray-700 text-gray-400 hover:text-gray-200 transition-colors disabled:opacity-50"
+                      >
+                        {tagsWithAuto.length === 0 ? "Close" : "Cancel"}
+                      </button>
+                    </div>
+                  );
+                })()
               )}
 
               {(sync.step === "confirm" || sync.step === "syncing") && plan && (
