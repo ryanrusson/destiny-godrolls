@@ -84,6 +84,12 @@ export interface ManifestItemDefinition {
     /** Hash of the DestinyEquipableItemSetDefinition this item belongs to (Armor 3.0 set bonuses) */
     equipableItemSetHash?: number;
   };
+  /** Stat contributions this item grants when socketed (read for armor mod plugs) */
+  investmentStats?: {
+    statTypeHash: number;
+    value: number;
+    isConditionallyActive: boolean;
+  }[];
   inventory?: {
     tierTypeName: string;
     tierType: number;
@@ -213,6 +219,17 @@ export const DIM_TAG_STYLES: Record<DimTag, string> = {
 };
 
 /**
+ * A tag choice made on a card: one of DIM's tags, or "none" to remove the
+ * item's auto-tag in DIM on the next sync.
+ */
+export type DimTagChoice = DimTag | "none";
+
+export const DIM_UNTAG_LABEL = "No Tag";
+export const DIM_UNTAG_HINT =
+  "Remove this item's auto-tag in DIM on the next sync";
+export const DIM_UNTAG_STYLE = "bg-gray-800 text-gray-400 border-gray-700";
+
+/**
  * How weapons are grouped for comparison. "duplicates" and "all" group by
  * weapon hash; the others compare *different* weapons that fill the same role.
  */
@@ -316,9 +333,12 @@ export interface ArmorPiece {
   classType: number; // 0=Titan, 1=Hunter, 2=Warlock, 3=any (some class-agnostic exotics)
   slot: ArmorSlot;
   powerLevel: number;
-  /** All 6 armor stats in ARMOR_STAT_ORDER order (value 0 when missing) */
+  /** All 6 armor stats in ARMOR_STAT_ORDER order (value 0 when missing), as shown in game (mods included) */
   stats: WeaponStat[];
   statTotal: number;
+  /** Stats with socketed mod contributions removed — what the roll itself provides */
+  baseStats: WeaponStat[];
+  baseStatTotal: number;
   /** Armor 3.0 gear tier 1-5; null for legacy/unknown */
   gearTier: number | null;
   gearTierSource: "api" | "derived" | null;

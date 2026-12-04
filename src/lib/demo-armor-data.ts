@@ -44,6 +44,8 @@ function makeArmorPiece(
     powerLevel: 450,
     stats: armorStats({}),
     statTotal: 0,
+    baseStats: armorStats({}),
+    baseStatTotal: 0,
     gearTier: null,
     gearTierSource: null,
     archetype: "Unknown",
@@ -56,9 +58,12 @@ function makeArmorPiece(
     ...overrides,
   };
   piece.statTotal = piece.stats.reduce((sum, s) => sum + s.value, 0);
+  // Demo pieces carry no mods, so base stats mirror the live stats
+  piece.baseStats = overrides.baseStats ?? piece.stats;
+  piece.baseStatTotal = piece.baseStats.reduce((sum, s) => sum + s.value, 0);
   piece.score =
     (piece.gearTier ?? 0) * 1000 +
-    piece.statTotal * 10 +
+    piece.baseStatTotal * 10 +
     (piece.tertiaryStat?.value ?? 0);
   // Same verdict -> DIM tag mapping as armor-analyzer.ts
   if (!overrides.suggestedTag) {

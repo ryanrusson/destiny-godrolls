@@ -146,6 +146,15 @@ export default function ArmorCard({ piece }: ArmorCardProps) {
         </div>
         <span className="text-xs text-gray-400">
           Total <span className="font-bold text-gray-200 tabular-nums">{piece.statTotal}</span>
+          {piece.baseStatTotal !== piece.statTotal && (
+            <span
+              className="text-gray-500"
+              title="Socketed mods change this piece's stats; comparisons use the base roll"
+            >
+              {" "}
+              ({piece.baseStatTotal} base)
+            </span>
+          )}
         </span>
       </div>
 
