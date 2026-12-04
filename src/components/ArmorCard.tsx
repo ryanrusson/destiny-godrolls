@@ -187,6 +187,30 @@ export default function ArmorCard({ piece }: ArmorCardProps) {
         })}
       </div>
 
+      {/* Armor set bonus */}
+      {piece.setBonus && (
+        <div className="mb-3 bg-purple-950/20 border border-purple-900/30 rounded px-2 py-1.5">
+          <p className="text-xs font-medium text-purple-300">{piece.setBonus.name}</p>
+          <div className="mt-1 space-y-1">
+            {piece.setBonus.perks.map((perk) => (
+              <div key={`${perk.requiredSetCount}-${perk.name}`} className="flex gap-1.5">
+                <span className="text-[10px] font-bold text-purple-400/90 shrink-0 tabular-nums">
+                  {perk.requiredSetCount}pc
+                </span>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-medium text-gray-300">{perk.name}</span>
+                  {perk.description && (
+                    <p className="text-[10px] text-gray-500 leading-tight">
+                      {perk.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Exotic class item perks */}
       {piece.exoticPerks && piece.exoticPerks.length > 0 && (
         <div className="mb-3 space-y-1.5">

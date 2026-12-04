@@ -76,6 +76,24 @@ function makeArmorPiece(
 
 // --- Hunter Helmet, Bulwark: T5 keep / T3 review / T2 dominated junk ---
 
+/** Demo stand-in for an Edge of Fate armor set with 2pc/4pc bonuses */
+const DEMO_SET_BONUS = {
+  setHash: 9100001,
+  name: "Last Discipline",
+  perks: [
+    {
+      requiredSetCount: 2,
+      name: "Harmonic Siphon",
+      description: "Rapid weapon final blows create an Orb of Power.",
+    },
+    {
+      requiredSetCount: 4,
+      name: "Disciplined Focus",
+      description: "Collecting an Orb of Power grants a temporary bonus to weapon damage.",
+    },
+  ],
+};
+
 const bulwarkT5 = makeArmorPiece({
   itemInstanceId: "demo-armor-001",
   itemHash: 9001001,
@@ -92,6 +110,7 @@ const bulwarkT5 = makeArmorPiece({
   reasons: ["Tier 5 — max stats with tuning slot"],
   location: "equipped",
   characterId: "char-1",
+  setBonus: DEMO_SET_BONUS,
 });
 
 const bulwarkT3 = makeArmorPiece({
@@ -108,6 +127,7 @@ const bulwarkT3 = makeArmorPiece({
   tertiaryStat: { statHash: 144602215, name: "Super", value: 17 },
   verdict: "review",
   reasons: ["Tier 3 — worth replacing with a higher-tier drop"],
+  setBonus: DEMO_SET_BONUS,
 });
 
 const bulwarkT2 = makeArmorPiece({

@@ -6,6 +6,7 @@ import {
   ArmorArchetype,
   ArmorGroup,
   ArmorPiece,
+  ArmorSetBonus,
   ARCHETYPE_STATS,
   ARMOR_SLOT_LABELS,
   ARMOR_STAT_ORDER,
@@ -293,7 +294,8 @@ function assessExoticGroup(pieces: ArmorPiece[]): void {
 
 export function analyzeArmor(
   profileData: ProfileResponse,
-  itemDefs: Map<number, ManifestItemDefinition>
+  itemDefs: Map<number, ManifestItemDefinition>,
+  setDefs: Map<number, ArmorSetBonus> = new Map()
 ): ArmorAnalysis {
   const allItems = collectItems(profileData);
   const pieces: ArmorPiece[] = [];
@@ -362,6 +364,10 @@ export function analyzeArmor(
           }))
         : undefined;
 
+    // Armor 3.0 set membership (legendaries only; exotics have no set)
+    const setHash = itemDef.equippingBlock?.equipableItemSetHash;
+    const setBonus = setHash !== undefined ? setDefs.get(setHash) : undefined;
+
     const location: ItemLocation = isEquipped
       ? "equipped"
       : getItemLocation(item, characterId);
@@ -385,6 +391,7 @@ export function analyzeArmor(
       tertiaryStat,
       isLegacy,
       exoticPerks: exoticPerks && exoticPerks.length > 0 ? exoticPerks : undefined,
+      setBonus,
       verdict: "review",
       reasons: [],
       suggestedTag: "archive",

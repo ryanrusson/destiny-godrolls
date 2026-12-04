@@ -81,6 +81,8 @@ export interface ManifestItemDefinition {
   classType: number;
   equippingBlock?: {
     equipmentSlotTypeHash: number;
+    /** Hash of the DestinyEquipableItemSetDefinition this item belongs to (Armor 3.0 set bonuses) */
+    equipableItemSetHash?: number;
   };
   inventory?: {
     tierTypeName: string;
@@ -277,6 +279,21 @@ export interface VaultAnalysis {
 
 export type ArmorSlot = "helmet" | "gauntlets" | "chest" | "legs" | "classItem";
 
+/** One perk of an armor set bonus, active at N equipped set pieces. */
+export interface ArmorSetPerk {
+  /** Number of equipped set pieces needed to activate the perk (2 or 4) */
+  requiredSetCount: number;
+  name: string;
+  description: string;
+}
+
+/** An Armor 3.0 set and its bonus perks, resolved from the manifest. */
+export interface ArmorSetBonus {
+  setHash: number;
+  name: string;
+  perks: ArmorSetPerk[];
+}
+
 export type ArmorVerdict = "keep" | "junk" | "review";
 
 export type ArmorArchetype =
@@ -312,6 +329,8 @@ export interface ArmorPiece {
   isLegacy: boolean;
   /** Exotic class items: the rolled exotic perk pair */
   exoticPerks?: PerkInfo[];
+  /** The Armor 3.0 set this piece belongs to, with its 2pc/4pc bonuses */
+  setBonus?: ArmorSetBonus;
   verdict: ArmorVerdict;
   /** Human-readable reason tags explaining the verdict */
   reasons: string[];

@@ -47,14 +47,17 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
   const groupsMatchingFilters = useMemo(
     () =>
       baseGroups.filter((group) => {
-        // Text search: name or archetype
+        // Text search: name, archetype, or set name
         if (searchQuery) {
           const q = searchQuery.toLowerCase();
           const nameMatch = group.pieces.some((p) => p.name.toLowerCase().includes(q));
           const archetypeMatch = group.pieces.some((p) =>
             p.archetype.toLowerCase().includes(q)
           );
-          if (!nameMatch && !archetypeMatch) return false;
+          const setMatch = group.pieces.some((p) =>
+            p.setBonus?.name.toLowerCase().includes(q)
+          );
+          if (!nameMatch && !archetypeMatch && !setMatch) return false;
         }
 
         // Dropdowns
@@ -201,7 +204,7 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
             </svg>
             <input
               type="text"
-              placeholder="Search armor or archetypes..."
+              placeholder="Search armor, archetypes, or sets..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors"

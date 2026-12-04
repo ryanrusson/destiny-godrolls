@@ -1,6 +1,7 @@
 import { ProfileResponse, bungieIconUrl } from "./bungie-api";
 import {
   getItemDefinitions,
+  getArmorSetDefinitions,
   getWeaponSlot,
   isExotic,
   isWeapon,
@@ -153,9 +154,10 @@ function buildPerkColumns(
 export async function analyzeProfile(
   profileData: ProfileResponse
 ): Promise<VaultAnalysis> {
-  const [itemDefs, wishlist] = await Promise.all([
+  const [itemDefs, wishlist, armorSetDefs] = await Promise.all([
     getItemDefinitions(),
     fetchWishlist(),
+    getArmorSetDefinitions(),
   ]);
 
   // Collect all items from vault and characters
@@ -273,7 +275,7 @@ export async function analyzeProfile(
   // role, then build the groups for every comparison scope.
   const comparison = compareWeapons(weaponRolls);
 
-  const armor = analyzeArmor(profileData, itemDefs);
+  const armor = analyzeArmor(profileData, itemDefs, armorSetDefs);
 
   return {
     totalWeapons: weaponRolls.length,
