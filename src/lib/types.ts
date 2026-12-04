@@ -313,14 +313,12 @@ export interface ArmorSetBonus {
 
 export type ArmorVerdict = "keep" | "junk" | "review";
 
-export type ArmorArchetype =
-  | "Paragon"
-  | "Grenadier"
-  | "Specialist"
-  | "Brawler"
-  | "Bulwark"
-  | "Gunner"
-  | "Unknown";
+/**
+ * Armor 3.0 archetype name, read from the piece's intrinsic. Kept as a plain
+ * string (plus the "Unknown" sentinel) so archetypes Bungie adds later are
+ * carried through even before they're in ARCHETYPE_STATS.
+ */
+export type ArmorArchetype = string;
 
 export interface ArmorPiece {
   itemInstanceId: string;
@@ -513,17 +511,24 @@ export const ARMOR_STAT_ORDER: { hash: number; name: string }[] = [
   { hash: 2996146975, name: "Weapons" }, // was Mobility
 ];
 
-// Archetype -> [primary stat hash, secondary stat hash]
-export const ARCHETYPE_STATS: Record<
-  Exclude<ArmorArchetype, "Unknown">,
-  [number, number]
-> = {
+// Archetype -> [primary stat hash, secondary stat hash]. The first six
+// launched with Edge of Fate; the second six were added with Monument of
+// Triumph (June 2026). Pieces whose intrinsic names an archetype missing
+// here still carry it — only the stat-spread fallback and tertiary pair
+// need this table.
+export const ARCHETYPE_STATS: Record<string, [number, number]> = {
   Paragon: [144602215, 4244567218], // Super / Melee
   Grenadier: [1735777505, 144602215], // Grenade / Super
   Specialist: [1943323491, 2996146975], // Class / Weapons
   Brawler: [4244567218, 392767087], // Melee / Health
   Bulwark: [392767087, 1943323491], // Health / Class
   Gunner: [2996146975, 1735777505], // Weapons / Grenade
+  Siegebreaker: [392767087, 1735777505], // Health / Grenade
+  Skirmisher: [4244567218, 2996146975], // Melee / Weapons
+  Demolitionist: [1735777505, 1943323491], // Grenade / Class
+  Colossus: [144602215, 392767087], // Super / Health
+  Reaver: [1943323491, 4244567218], // Class / Melee
+  Powerhouse: [2996146975, 144602215], // Weapons / Super
 };
 
 // Gear tier stat-total bands (T5 also guarantees a 30/25/20 spread + tuning slot)
