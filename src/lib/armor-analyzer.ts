@@ -74,6 +74,36 @@ function deriveGearTier(statTotal: number): number {
 }
 
 /**
+ * Armor stat points added by socketed mods (stat mods, tuning mods, artifice
+ * mods). The profile's stat component reports stats with mods applied, which
+ * made modded pieces look like better rolls than they are — comparisons use
+ * base stats (live stats minus these contributions) instead.
+ *
+ * Mod plugs are recognized by their item type display name ("… Armor Mod",
+ * "… Tuning Mod"); archetype intrinsics ("… Archetype") and exotic intrinsics
+ * never match, so a piece's inherent stat spread is left intact.
+ */
+function modStatContribution(
+  socketPlugHashes: number[],
+  itemDefs: Map<number, ManifestItemDefinition>
+): Map<number, number> {
+  const contribution = new Map<number, number>();
+  for (const plugHash of socketPlugHashes) {
+    const plugDef = itemDefs.get(plugHash);
+    if (!plugDef?.investmentStats?.length) continue;
+    if (!plugDef.itemTypeDisplayName?.toLowerCase().includes("mod")) continue;
+    for (const stat of plugDef.investmentStats) {
+      if (stat.isConditionallyActive) continue;
+      contribution.set(
+        stat.statTypeHash,
+        (contribution.get(stat.statTypeHash) ?? 0) + stat.value
+      );
+    }
+  }
+  return contribution;
+}
+
+/**
  * Exotic class item perks: the rolled pair of exotic intrinsic plugs
  * (e.g. Spirit of the Assassin / Spirit of the Star-Eater).
  */
@@ -101,12 +131,12 @@ function extractExoticClassItemPerks(
   return perks;
 }
 
-/** A dominates B: at least as good in every stat and gear tier, strictly better overall. */
+/** A dominates B: at least as good in every base stat and gear tier, strictly better overall. */
 function strictlyDominates(a: ArmorPiece, b: ArmorPiece): boolean {
   if ((a.gearTier ?? 0) < (b.gearTier ?? 0)) return false;
-  if (a.statTotal <= b.statTotal) return false;
+  if (a.baseStatTotal <= b.baseStatTotal) return false;
   for (let i = 0; i < ARMOR_STAT_ORDER.length; i++) {
-    if (a.stats[i].value < b.stats[i].value) return false;
+    if (a.baseStats[i].value < b.baseStats[i].value) return false;
   }
   return true;
 }
@@ -114,7 +144,7 @@ function strictlyDominates(a: ArmorPiece, b: ArmorPiece): boolean {
 function rankingScore(piece: ArmorPiece): number {
   return (
     (piece.gearTier ?? 0) * 1000 +
-    piece.statTotal * 10 +
+    piece.baseStatTotal * 10 +
     (piece.tertiaryStat?.value ?? 0)
   );
 }
@@ -262,12 +292,12 @@ function assessExoticGroup(pieces: ArmorPiece[]): void {
 
     for (const piece of sorted.slice(1)) {
       const clearlyWorse =
-        piece.statTotal <= best.statTotal - 5 &&
+        piece.baseStatTotal <= best.baseStatTotal - 5 &&
         (piece.gearTier ?? 0) <= (best.gearTier ?? 0);
       if (clearlyWorse) {
         piece.verdict = "junk";
         piece.reasons.push(
-          `Lower-stat duplicate (${piece.statTotal} vs ${best.statTotal} total)`
+          `Lower-stat duplicate (${piece.baseStatTotal} vs ${best.baseStatTotal} base total)`
         );
       } else {
         piece.verdict = "review";
@@ -330,9 +360,22 @@ export function analyzeArmor(
       .map((s) => s.plugHash)
       .filter((h): h is number => Boolean(h));
 
-    const { archetype, fromSocket } = detectArchetype(socketPlugHashes, stats, itemDefs);
+    // Base stats: live stats minus socketed mod contributions, so comparisons
+    // judge the roll rather than whatever mods happen to be slotted
+    const modContribution = modStatContribution(socketPlugHashes, itemDefs);
+    const baseStats: WeaponStat[] = stats.map((stat) => ({
+      ...stat,
+      value: stat.value - (modContribution.get(stat.statHash) ?? 0),
+    }));
+    const baseStatTotal = baseStats.reduce((sum, s) => sum + s.value, 0);
 
-    // Gear tier: API value when present, else derived from the stat total
+    const { archetype, fromSocket } = detectArchetype(
+      socketPlugHashes,
+      baseStats,
+      itemDefs
+    );
+
+    // Gear tier: API value when present, else derived from the base stat total
     const apiTier = instanceData?.gearTier;
     let gearTier: number | null = null;
     let gearTierSource: ArmorPiece["gearTierSource"] = null;
@@ -340,18 +383,18 @@ export function analyzeArmor(
       gearTier = apiTier;
       gearTierSource = "api";
     } else if (archetype !== "Unknown") {
-      gearTier = deriveGearTier(statTotal);
+      gearTier = deriveGearTier(baseStatTotal);
       gearTierSource = "derived";
     }
 
     // Legacy: no gear tier from the API and no Armor 3.0 archetype intrinsic
     const isLegacy = gearTierSource !== "api" && !(archetype !== "Unknown" && fromSocket);
 
-    // Tertiary: highest stat outside the archetype's primary/secondary pair
+    // Tertiary: highest base stat outside the archetype's primary/secondary pair
     let tertiaryStat: WeaponStat | undefined;
     if (archetype !== "Unknown") {
       const [primary, secondary] = ARCHETYPE_STATS[archetype];
-      tertiaryStat = [...stats]
+      tertiaryStat = [...baseStats]
         .filter((s) => s.statHash !== primary && s.statHash !== secondary)
         .sort((a, b) => b.value - a.value)[0];
     }
@@ -385,6 +428,8 @@ export function analyzeArmor(
       powerLevel,
       stats,
       statTotal,
+      baseStats,
+      baseStatTotal,
       gearTier: isLegacy && !isExotic ? null : gearTier,
       gearTierSource,
       archetype,

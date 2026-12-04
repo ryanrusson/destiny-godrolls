@@ -7,7 +7,7 @@
  * item instance, not of a particular grouping or view.
  */
 
-import { DimTag, DIM_TAGS } from "./types";
+import { DimTag, DimTagChoice, DIM_TAGS } from "./types";
 
 /** The slice of an analyzed item that DIM tagging needs. */
 export interface DimTaggable {
@@ -69,17 +69,27 @@ export function buildDimNote(item: DimTaggable): string | undefined {
 /**
  * Apply the user's manual tag choices over the analyzer's suggestions.
  * Overridden items get a "Manually tagged" reason so the DIM note doesn't
- * carry a rationale for a verdict the user rejected.
+ * carry a rationale for a verdict the user rejected. Items the user chose to
+ * untag ("none") are returned separately: they're excluded from tag counts,
+ * copy queries, and tag pushes, and the sync instead clears their auto-tag.
  */
-export function applyDimTagOverrides<T extends DimTaggable>(
+export function partitionDimTagChoices<T extends DimTaggable>(
   items: T[],
-  overrides: Record<string, DimTag>
-): T[] {
-  return items.map((item) => {
+  overrides: Record<string, DimTagChoice>
+): { tagged: T[]; untaggedIds: string[] } {
+  const tagged: T[] = [];
+  const untaggedIds: string[] = [];
+  for (const item of items) {
     const override = overrides[item.itemInstanceId];
-    if (!override || override === item.suggestedTag) return item;
-    return { ...item, suggestedTag: override, reasons: ["Manually tagged"] };
-  });
+    if (override === "none") {
+      untaggedIds.push(item.itemInstanceId);
+    } else if (!override || override === item.suggestedTag) {
+      tagged.push(item);
+    } else {
+      tagged.push({ ...item, suggestedTag: override, reasons: ["Manually tagged"] });
+    }
+  }
+  return { tagged, untaggedIds };
 }
 
 /** Turn analyzed items into DIM Sync tag annotations. */

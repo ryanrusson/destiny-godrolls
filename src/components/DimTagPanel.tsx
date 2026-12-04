@@ -9,7 +9,7 @@ import {
   DIM_TAG_STYLES,
 } from "@/lib/types";
 import {
-  applyDimTagOverrides,
+  partitionDimTagChoices,
   buildDimAnnotations,
   buildDimQuery,
   DimItemAnnotation,
@@ -34,27 +34,35 @@ interface DimTagPanelProps {
 type ExistingTags = Record<string, { tag: string | null; notes: string | null }>;
 
 interface SyncPlan {
-  /** Annotations that will be pushed */
+  /** Annotations that will be pushed (tag sets and tag clears) */
   annotations: DimItemAnnotation[];
   /** Items whose DIM tag differs from the suggestion (pushed only when overwriting) */
   conflicts: number;
   /** Notes withheld because the item has a hand-written DIM note */
   protectedNotes: number;
+  /** Untag choices that will clear an auto-tag in DIM */
+  cleared: number;
+  /** Untag choices skipped because the item's DIM tag isn't this app's */
+  untagProtected: number;
   perTag: Record<DimTag, number>;
 }
 
 /**
  * Only overwrite DIM tags the user hasn't set differently, and never clobber a
- * note this app didn't write.
+ * note this app didn't write. Untag choices clear an item's annotation only
+ * when its DIM note carries the [VJ] prefix, so hand-set tags survive.
  */
 function buildSyncPlan(
   items: DimTaggable[],
+  untaggedIds: string[],
   existing: ExistingTags,
   overwrite: boolean
 ): SyncPlan {
   const annotations: DimItemAnnotation[] = [];
   let conflicts = 0;
   let protectedNotes = 0;
+  let cleared = 0;
+  let untagProtected = 0;
   const perTag = Object.fromEntries(DIM_TAGS.map((t) => [t, 0])) as Record<
     DimTag,
     number
@@ -78,7 +86,19 @@ function buildSyncPlan(
     if (annotation.tag) perTag[annotation.tag] += 1;
   }
 
-  return { annotations, conflicts, protectedNotes, perTag };
+  for (const id of untaggedIds) {
+    const current = existing[id];
+    if (current?.notes?.startsWith(DIM_NOTE_PREFIX)) {
+      annotations.push({ id, tag: null, notes: null });
+      cleared += 1;
+    } else if (current?.tag) {
+      // Tagged in DIM but not by this app — leave it alone
+      untagProtected += 1;
+    }
+    // No annotation in DIM: nothing to clear
+  }
+
+  return { annotations, conflicts, protectedNotes, cleared, untagProtected, perTag };
 }
 
 type SyncState =
@@ -154,8 +174,12 @@ export default function DimTagPanel({
 
   // The user's manual tag choices (made on the item cards) win everywhere:
   // the counts, the copy queries, and the sync all use the effective tags.
+  // Items set to "No Tag" are pulled out so the sync can clear them instead.
   const { overrides } = useDimTagOverrides();
-  const items = applyDimTagOverrides(suggestedItems, overrides);
+  const { tagged: items, untaggedIds } = partitionDimTagChoices(
+    suggestedItems,
+    overrides
+  );
   const overrideCount = suggestedItems.filter(
     (item) =>
       overrides[item.itemInstanceId] !== undefined &&
@@ -202,7 +226,7 @@ export default function DimTagPanel({
   };
 
   const confirmSync = async (existing: ExistingTags) => {
-    const plan = buildSyncPlan(items, existing, overwrite);
+    const plan = buildSyncPlan(items, untaggedIds, existing, overwrite);
     setSync({ step: "syncing", existing });
     try {
       const res = await fetch("/api/dim/sync", {
@@ -281,11 +305,11 @@ export default function DimTagPanel({
     }
   };
 
-  if (items.length === 0) return null;
+  if (suggestedItems.length === 0) return null;
 
   const plan =
     sync.step === "confirm" || sync.step === "syncing"
-      ? buildSyncPlan(items, sync.existing, overwrite)
+      ? buildSyncPlan(items, untaggedIds, sync.existing, overwrite)
       : null;
 
   return (
@@ -410,7 +434,7 @@ export default function DimTagPanel({
 
               {sync.step === "done" && (
                 <p className="text-xs text-green-400">
-                  Tagged {sync.tagged} item{sync.tagged !== 1 ? "s" : ""} in DIM
+                  Updated {sync.tagged} item{sync.tagged !== 1 ? "s" : ""} in DIM
                   {sync.failed > 0 && (
                     <span className="text-amber-400">
                       {" "}
@@ -496,14 +520,31 @@ export default function DimTagPanel({
                 <div className="space-y-2">
                   <p className="text-xs text-gray-300">
                     Ready to tag{" "}
-                    <span className="font-semibold">{plan.annotations.length}</span>{" "}
+                    <span className="font-semibold">
+                      {plan.annotations.length - plan.cleared}
+                    </span>{" "}
                     {itemNoun}
-                    {plan.annotations.length !== 1 ? "s" : ""} in DIM:{" "}
+                    {plan.annotations.length - plan.cleared !== 1 ? "s" : ""} in
+                    DIM:{" "}
                     {DIM_TAGS.filter((t) => plan.perTag[t] > 0)
                       .map((t) => `${plan.perTag[t]} ${DIM_TAG_LABELS[t].toLowerCase()}`)
-                      .join(", ")}
+                      .join(", ") || "none"}
+                    {plan.cleared > 0 && (
+                      <>
+                        {" "}
+                        — and remove the auto-tag from{" "}
+                        <span className="font-semibold">{plan.cleared}</span>
+                      </>
+                    )}
                     .
                   </p>
+                  {plan.untagProtected > 0 && (
+                    <p className="text-[11px] text-gray-500">
+                      {plan.untagProtected} &quot;No Tag&quot; choice
+                      {plan.untagProtected !== 1 ? "s" : ""} skipped — those tags
+                      were set in DIM by you, not this app.
+                    </p>
+                  )}
                   {plan.conflicts > 0 && (
                     <label className="flex items-center gap-2 text-[11px] text-amber-400 cursor-pointer">
                       <input
