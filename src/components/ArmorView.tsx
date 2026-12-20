@@ -8,11 +8,19 @@ import {
   ARMOR_SLOT_LABELS,
   CLASS_NAMES,
 } from "@/lib/types";
+import { duplicatePerkComboGroups } from "@/lib/armor-analyzer";
 import ArmorGroupCard from "./ArmorGroupCard";
 import DimTagPanel from "./DimTagPanel";
 import StatsBar from "./StatsBar";
 
-type ArmorFilterMode = "all" | "junk" | "review" | "tier5" | "legacy" | "exotics";
+type ArmorFilterMode =
+  | "all"
+  | "junk"
+  | "review"
+  | "tier5"
+  | "legacy"
+  | "exotics"
+  | "dupeRolls";
 
 const SLOT_OPTIONS: ArmorSlot[] = ["helmet", "gauntlets", "chest", "legs", "classItem"];
 
@@ -71,6 +79,7 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
         const match =
           p.name.toLowerCase().includes(q) ||
           p.archetype.toLowerCase().includes(q) ||
+          p.exoticPerks?.some((perk) => perk.name.toLowerCase().includes(q)) ||
           p.setBonus?.name.toLowerCase().includes(q);
         if (!match) return false;
       }
@@ -128,10 +137,18 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
     tierFilter,
   ]);
 
+  // Exotic class items that repeat a perk combo, one group per repeated combo
+  const duplicateRollGroups = useMemo(
+    () => groupsMatchingFilters.flatMap(duplicatePerkComboGroups),
+    [groupsMatchingFilters]
+  );
+
   // Status tab on top of the other filters
   const filteredGroups = useMemo(
     () =>
-      groupsMatchingFilters.filter((group) => {
+      filter === "dupeRolls"
+        ? duplicateRollGroups
+        : groupsMatchingFilters.filter((group) => {
         if (filter === "junk" && group.junkRecommendations.length === 0) return false;
         if (filter === "review" && !group.pieces.some((p) => p.verdict === "review"))
           return false;
@@ -140,7 +157,7 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
         if (filter === "exotics" && !group.isExoticGroup) return false;
         return true;
       }),
-    [groupsMatchingFilters, filter]
+    [groupsMatchingFilters, duplicateRollGroups, filter]
   );
 
   const hasActiveFilters =
@@ -207,6 +224,12 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
       count: groupsMatchingFilters.filter((g) => g.isExoticGroup).length,
       active: "bg-yellow-900/50 text-yellow-300",
     },
+    {
+      mode: "dupeRolls",
+      label: "Duplicate Class Item Rolls",
+      count: duplicateRollGroups.length,
+      active: "bg-yellow-900/50 text-yellow-300",
+    },
   ];
 
   const clearFilters = () => {
@@ -253,7 +276,7 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
             </svg>
             <input
               type="text"
-              placeholder="Search armor, archetypes, or sets..."
+              placeholder="Search armor, archetypes, sets, or exotic perks..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors"
@@ -402,7 +425,9 @@ export default function ArmorView({ armor, isDemo = false }: ArmorViewProps) {
           <p className="text-gray-500">
             {hasActiveFilters
               ? "No armor matches these filters."
-              : filter === "all"
+              : filter === "dupeRolls"
+                ? "No exotic class items share a perk combo — nothing to clear out."
+                : filter === "all"
                 ? showAllArmor
                   ? "No armor found in your vault!"
                   : "No duplicate armor found in your vault!"
