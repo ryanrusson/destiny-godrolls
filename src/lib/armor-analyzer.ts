@@ -263,6 +263,48 @@ function assessLegendaryGroup(pieces: ArmorPiece[]): void {
   }
 }
 
+/** Order-independent identity of an exotic class item's rolled perk pair. */
+function exoticPerkComboKey(piece: ArmorPiece): string | null {
+  if ((piece.exoticPerks?.length ?? 0) < 2) return null;
+  return piece
+    .exoticPerks!.map((p) => p.perkHash)
+    .sort((a, b) => a - b)
+    .join("|");
+}
+
+/**
+ * Exotic class item copies that share a perk combo with another copy, as one
+ * group per duplicated combo. Empty for anything that isn't an exotic class
+ * item or has no repeated combo.
+ */
+export function duplicatePerkComboGroups(group: ArmorGroup): ArmorGroup[] {
+  if (!group.isExoticGroup || group.slot !== "classItem") return [];
+
+  const byCombo = new Map<string, ArmorPiece[]>();
+  for (const piece of group.pieces) {
+    const key = exoticPerkComboKey(piece);
+    if (!key) continue;
+    const list = byCombo.get(key) ?? [];
+    list.push(piece);
+    byCombo.set(key, list);
+  }
+
+  const result: ArmorGroup[] = [];
+  for (const [key, pieces] of byCombo) {
+    if (pieces.length < 2) continue;
+    const ids = new Set(pieces.map((p) => p.itemInstanceId));
+    result.push({
+      ...group,
+      groupKey: `${group.groupKey}|combo|${key}`,
+      label: `${group.label} — ${pieces[0].exoticPerks!.map((p) => p.name).join(" + ")}`,
+      pieces,
+      keepRecommendations: group.keepRecommendations.filter((id) => ids.has(id)),
+      junkRecommendations: group.junkRecommendations.filter((id) => ids.has(id)),
+    });
+  }
+  return result;
+}
+
 function assessExoticGroup(pieces: ArmorPiece[]): void {
   const isClassItemGroup = pieces[0].slot === "classItem";
 
@@ -270,15 +312,12 @@ function assessExoticGroup(pieces: ArmorPiece[]): void {
     // Exotic class items: keep the best copy of each unique perk combo
     const byCombo = new Map<string, ArmorPiece[]>();
     for (const piece of pieces) {
-      if ((piece.exoticPerks?.length ?? 0) < 2) {
+      const key = exoticPerkComboKey(piece);
+      if (!key) {
         piece.verdict = "review";
         piece.reasons.push("Could not read exotic perk roll — compare manually");
         continue;
       }
-      const key = piece
-        .exoticPerks!.map((p) => p.perkHash)
-        .sort((a, b) => a - b)
-        .join("|");
       const list = byCombo.get(key) ?? [];
       list.push(piece);
       byCombo.set(key, list);
